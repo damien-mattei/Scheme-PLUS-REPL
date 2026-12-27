@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scheme+ for Racket: REPL in the browser</title>
+  <meta name="description" content="Write and run Scheme+ for Racket in the browser: infix expressions, a real Racket CS on WebAssembly and its REPL, nothing to install.">
+  <script src="./isolate.js"></script>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./vendor/codemirror/codemirror.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./vendor/codemirror/codemirror.js"></script>
+  <script defer src="./vendor/codemirror/matchbrackets.js"></script>
+  <script defer src="./vendor/codemirror/closebrackets.js"></script>
+  <script defer src="./scheme-plus-mode.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <h1><span class="brace">{</span>Scheme<b>+</b><span class="brace">}</span> <small>for Racket</small></h1>
+    <nav>
+      <a href="https://docs.racket-lang.org/Scheme-PLUS-for-Racket/index.html" target="_blank" rel="noopener">Manual</a>
+      <a href="https://github.com/damien-mattei/Scheme-PLUS-for-Racket" target="_blank" rel="noopener">Source</a>
+      <a href="./licenses.html">Licences</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="paper" aria-labelledby="definitions-title">
+      <header>
+        <h2 id="definitions-title">Definitions</h2>
+        <select id="example" aria-label="Load an example"></select>
+        <button id="share" type="button">Copy link</button>
+        <button id="run" type="button" class="primary" title="Ctrl+Enter or Cmd+Enter">Run</button>
+      </header>
+      <div id="editor"></div>
+      <div class="symbols" role="toolbar" aria-label="Insert a Scheme+ symbol"></div>
+    </section>
+
+    <section class="board" aria-labelledby="interactions-title">
+      <header>
+        <h2 id="interactions-title">Interactions</h2>
+        <span id="status" data-state="loading">Starting</span>
+        <label class="toggle"><input type="checkbox" id="show-code"> Show generated Racket</label>
+        <button id="stop" type="button" disabled>Stop</button>
+      </header>
+      <div class="progress" id="progress"><i></i></div>
+      <div id="output" role="log" aria-live="polite" aria-label="Output" tabindex="0"></div>
+      <form id="prompt">
+        <span id="prompt-sign" aria-hidden="true">&gt;</span>
+        <textarea id="input" rows="1" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Expression to evaluate"></textarea>
+        <button type="submit">Eval</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

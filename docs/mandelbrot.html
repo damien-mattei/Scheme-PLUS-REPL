@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Mandelbrot set in Scheme+</title>
+  <script src="./isolate.js"></script>
+  <style>
+    body { font: 16px/1.5 sans-serif; max-width: 540px; margin: 2rem auto; padding: 0 1rem; }
+    canvas { max-width: 100%; cursor: zoom-in; background: #000; }
+    #errors { color: #b00; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>The Mandelbrot set in Scheme+</h1>
+  <canvas id="picture" width="540" height="378"></canvas>
+  <p><button id="back" type="button">Whole set</button> <span id="info">Loading Racket…</span></p>
+  <p>Click in the picture to zoom. The computation is done in this page by a Scheme+ program,
+     <a href="./mandelbrot-zoom+.rkt">mandelbrot-zoom+.rkt</a>.</p>
+  <div id="errors"></div>
+
+  <script type="module">
+    import { runSchemePlus, drawImage } from "./scheme-plus.js";
+
+    const picture = document.getElementById("picture"), info = document.getElementById("info");
+    const whole = { x: -0.7, y: 0, size: 3 };
+    let view = whole, busy = true;
+
+    function show(next) {
+      if (busy) return;
+      busy = true;
+      view = next;
+      info.textContent = "Computing…";
+      program.send(`${view.x} ${view.y} ${view.size}\n`); // read by (read-line)
+    }
+
+    picture.addEventListener("click", (event) => {
+      const box = picture.getBoundingClientRect();
+      const step = view.size / box.width; // in the complex plane, for a pixel of the screen
+      show({ x: view.x + (event.clientX - box.left - box.width / 2) * step,
+             y: view.y - (event.clientY - box.top - box.height / 2) * step,
+             size: view.size / 4 });
+    });
+    document.getElementById("back").addEventListener("click", () => show(whole));
+
+    const compiled = await (await fetch("./mandelbrot-zoom.zo")).arrayBuffer(); // made by compile.html from mandelbrot-zoom+.rkt
+    const program = globalThis.crossOriginIsolated && runSchemePlus(compiled, {
+      onImage(image) { // sent by (display-bm bitmap)
+        drawImage(picture, image);
+        busy = false;
+        info.textContent = `Center ${view.x} + ${view.y} i , width ${view.size}`;
+      },
+      onText: (text) => document.getElementById("errors").append(text),
+      onFail: (reason) => (info.textContent = `Racket stopped: ${reason}`),
+    });
+    window.notIsolated?.then(() => (info.textContent = "This browser can not run it: Racket needs shared memory."));
+  </script>
+</body>
+</html>

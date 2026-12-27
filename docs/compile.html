@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compile a Scheme+ program for a web site</title>
+  <script src="./isolate.js"></script>
+  <style>
+    body { font: 16px/1.5 sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+    #message { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Compile a Scheme+ program for a web site</h1>
+  <p>Choose a program (<code>#lang reader SRFI-105</code> …). It is compiled in this page, nothing is sent, and the compiled
+     file is downloaded: a web page starts it faster than the source, with <code>runSchemePlus</code> of
+     <a href="./scheme-plus.js">scheme-plus.js</a>. Compile it again after each new version of this site.</p>
+  <p><input id="file" type="file" accept=".rkt,.scm"></p>
+  <p id="message"></p>
+
+  <script type="module">
+    import { compileSchemePlus } from "./scheme-plus.js";
+    const input = document.getElementById("file"), message = document.getElementById("message");
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      if (!file) return;
+      input.disabled = true;
+      message.textContent = "Compiling…";
+      try {
+        const bytes = await compileSchemePlus(await file.text());
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+        link.download = file.name.replace(/\+?\.\w+$/, "") + ".zo";
+        link.textContent = `${link.download} , ${bytes.length} bytes`;
+        message.replaceChildren(link);
+        link.click();
+      } catch (error) { message.textContent = error.message; }
+      input.disabled = false;
+      input.value = "";
+    });
+    window.notIsolated?.then(() => (message.textContent = "This browser can not run it: Racket needs shared memory."));
+  </script>
+</body>
+</html>

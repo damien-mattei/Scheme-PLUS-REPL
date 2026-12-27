@@ -1,0 +1,12 @@
+{
+  "name": "scheme-plus-repl",
+  "private": true,
+  "type": "module",
+  "license": "LGPL-3.0-or-later",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "runtime": "node scripts/fetch-runtime.mjs",
+    "layer": "node scripts/build-layer.mjs",
+    "check": "node scripts/build-layer.mjs --check-only"
+  }
+}
