@@ -1,4 +1,4 @@
-#lang reader SRFI-105
+#lang reader curly-infix ; SRFI-105
 
 ;; First steps in Scheme+ : infix expressions in { } , definitions with ⥆ ,
 ;; assignments with ← , [ ] for indexing. Prefix Scheme stays valid everywhere.
