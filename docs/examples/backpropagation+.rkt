@@ -1,14 +1,15 @@
 #lang reader SRFI-105
 
-;; Deep learning : a neural network with hidden layers learns NOT , XOR
-;; and the sine function , by back-propagation of the gradient.
+;; Deep learning : a neural network with hidden layers learns NOT , XOR , the sine
+;; function and a harmonic oscillator , by back-propagation of the gradient.
 ;; Author: Damien Mattei
 ;; After examples/racket/retropropagation-v4/ of Scheme+ , here in one file ,
-;; with a smaller network for the sine and fewer iterations.
+;; with smaller networks for the curves and fewer iterations.
 
 ;; After Run , at the prompt :
-;;   (learn-sine 20000)             learns the sine more , and draws it again
-;;   (send r2 test examples-xor)    tests XOR again
+;;   (learn-sine 20000 0.05)         learns the sine more , and draws it again
+;;   (learn-oscillator 5000 0.005)   the same for the oscillator
+;;   (send r2 test examples-xor)     tests XOR again
 
 (require racket/draw
          Scheme+)
@@ -84,7 +85,11 @@ ANNOTATION-ON
   (type ℝ z̃)
   {1.0 / (1.0 + z̃ ²)})
 
-(define (uniform-dummy i j) {-1.0 + (random) * 2.0}) ; a number in ]-1 , 1[
+(define (uniform inf sup) ; a random number between inf and sup
+  (type ℝ inf sup)
+  {inf + (sup - inf) · (random)})
+
+(define (uniform-dummy i j) (uniform -1.0 1.0)) ; for the initial weights
 
 ;; ---- the network ----
 
@@ -245,51 +250,78 @@ ANNOTATION-ON
 (send r2 apprentissage examples-xor)
 (send r2 test examples-xor)
 
-;; ---- the sine function between -π and π ----
+;; ---- learning the curve of a function f between inf and sup ----
 
-(printf "################## SINE ##################\n")
-
-(define (sine-examples n)
+(define (examples f inf sup n)
   (build-vector n (λ (i)
-                    {x ⥆ pi · (uniform-dummy 0 0)}
-                    (cons (vector x) (vector (sin x))))))
+                    {x ⥆ (uniform inf sup)}
+                    (cons (vector x) (vector (f x))))))
 
-;; sin in blue , the network in red
-(define (draw-sine net)
+;; the function in blue , the network in red
+(define (draw net f inf sup)
   {width ⥆ 540}
   {height ⥆ 300}
   {bitmap ⥆ (make-bitmap width height)}
   {dc ⥆ (new bitmap-dc% [bitmap bitmap])}
-  (define (column x) {width · (0.5 + x / 6.6)})
+  (define (column x) {10 + (width - 20) · (x - inf) / (sup - inf)})
   (define (line y) {height · (0.5 - y / 2.4)})
-  (define (draw-points points color size)
-    (send dc set-pen color 0 'transparent)
-    (send dc set-brush color 'solid)
-    (for-each (λ (p)
-                (send dc draw-ellipse
-                      {(column (car p)) - size / 2} {(line (cdr p)) - size / 2} size size))
-              points))
   (send dc set-smoothing 'smoothed)
   (send dc set-background "white")
   (send dc clear)
   (send dc set-pen "lightgray" 1 'solid)
   (send dc draw-line 0 (line 0) width (line 0))
-  (send dc draw-line (column 0) 0 (column 0) height)
-  (draw-points (build-list 541 (λ (k) {x ⥆ pi · (k / 270 - 1)} (cons x (sin x)))) "royalblue" 3)
-  (draw-points (send net DL-data-2D (- pi) pi 60) "firebrick" 6)
+  (send dc set-pen "royalblue" 3 'solid)
+  (send dc draw-lines (build-list 271 (λ (k)
+                                        {x ⥆ inf + (sup - inf) · k / 270}
+                                        (cons (column x) (line (f x))))))
+  (send dc set-pen "firebrick" 0 'transparent)
+  (send dc set-brush "firebrick" 'solid)
+  (for-each (λ (point)
+              (send dc draw-ellipse {(column (car point)) - 3} {(line (cdr point)) - 3} 6 6))
+            (send net DL-data-2D inf sup 60))
   bitmap)
 
-{r3 ⥆ (new ReseauRetroPropagation (nc #(1 8 8 1)) ; two hidden layers
-                                  (ηₛ 0.05)
-                                  (activation_function_hidden_layer atan)
-                                  (activation_function_output_layer tanh)
-                                  (activation_function_hidden_layer_derivative der_atan)
-                                  (activation_function_output_layer_derivative der_tanh))}
+;; n iterations with the learning rate η , a test on five new examples , the drawing
+(define (learn net f inf sup n η)
+  (set-field! nbiter net n)
+  (set-field! ηₛ net η)
+  (send net apprentissage (examples f inf sup 10000))
+  (send net test (examples f inf sup 5))
+  (draw net f inf sup))
 
-(define (learn-sine n)
-  (set-field! nbiter r3 n)
-  (send r3 apprentissage (sine-examples 10000))
-  (send r3 test (sine-examples 5))
-  (draw-sine r3))
+(define (network layers) ; a new network for a curve
+  (new ReseauRetroPropagation (nc layers)
+                              (activation_function_hidden_layer atan)
+                              (activation_function_output_layer tanh)
+                              (activation_function_hidden_layer_derivative der_atan)
+                              (activation_function_output_layer_derivative der_tanh)))
 
-(learn-sine 20000)
+;; ---- the sine function between -π and π ----
+
+(printf "################## SINE ##################\n")
+
+{r3 ⥆ (network #(1 8 8 1))}
+
+(define (learn-sine n η) (learn r3 sin (- pi) pi n η))
+
+(learn-sine 20000 0.05)
+
+;; ---- a harmonic oscillator , damped : sin(x) · e^(-x / 10) / 1.7 for x between -7 and 11 ----
+
+(printf "################## Harmonic Oscillator ##################\n")
+
+(define (ho x)
+  (type ℝ x)
+  {(sin x) · (exp (- x / 10.0)) / 1.7})
+
+;; the network learns better a centred input : u between -3 and 3 , for x = 3 · u + 2
+(define (oscillator u)
+  (type ℝ u)
+  (ho {3.0 · u + 2.0}))
+
+{r5 ⥆ (network #(1 12 12 12 1))}
+
+(define (learn-oscillator n η) (learn r5 oscillator -3.0 3.0 n η))
+
+(learn-oscillator 15000 0.03)
+(learn-oscillator 5000 0.005) ; more precise with a smaller learning rate
