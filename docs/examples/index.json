@@ -3,6 +3,7 @@
   { "file": "tour+.rkt", "title": "Tour of Scheme+" },
   { "file": "mandelbrot+.rkt", "title": "The Mandelbrot set" },
   { "file": "chaos+.rkt", "title": "Chaos, a drawing" },
+  { "file": "backpropagation+.rkt", "title": "Neural network: NOT, XOR, sine" },
   { "file": "overload+.rkt", "title": "Overloaded operators and [ ]" },
   { "file": "annotation+.rkt", "title": "Type annotation" },
   { "file": "sweet+.rkt", "title": "Sweet-expressions (SRFI 110)" },
