@@ -5,6 +5,8 @@
 ;; Input: frames written by the page on stdin
 ;;     run  <n>\n  followed by n characters : a program, as the Definitions of DrRacket
 ;;     eval <n>\n  followed by n characters : expressions typed at the prompt
+;;     wait <n>\n  followed by n characters : a file, that the page is adding to the file system; the prompt
+;;                 comes back when it is there. The thread that adds the files is blocked while Racket reads stdin.
 ;; While a program runs, stdin belongs to it (read-line ...), so the page only
 ;; sends frames when it has seen the `prompt` marker.
 ;;
@@ -145,11 +147,16 @@
   (define header (read-line))
   (cond
     [(eof-object? header) (exit 0)]
-    [(regexp-match #px"^(run|eval) (\\d+)$" header)
+    [(regexp-match #px"^(run|eval|wait) (\\d+)$" header)
      => (lambda (m)
           (define size (string->number (caddr m)))
           (values (cadr m) (if (zero? size) "" (read-string size))))]
     [else (read-frame)])) ; a line sent to a program that did not read it
+
+(define (wait-for file)
+  (unless (file-exists? file)
+    (sleep 0.05)
+    (wait-for file)))
 
 (define (session)
   (file-stream-buffer-mode (current-output-port) 'line)
@@ -166,7 +173,11 @@
     (mark "prompt")
     (flush-output)
     (define-values (command text) (read-frame))
-    (completes? (lambda () (if (equal? command "run") (run-program text) (evaluate text))))
+    (completes? (lambda ()
+                  (case command
+                    [("run") (run-program text)]
+                    [("wait") (wait-for text)]
+                    [else (evaluate text)])))
     (flush-output)
     (loop)))
 

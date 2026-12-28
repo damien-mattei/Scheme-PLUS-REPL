@@ -1,4 +1,4 @@
-import { RacketProcess } from "./racket-process.js";
+import { RacketProcess, PLOT, PLOT_END, needsPlot } from "./racket-process.js";
 
 const $ = (id) => document.getElementById(id);
 const output = $("output"), input = $("input"), showCode = $("show-code");
@@ -112,6 +112,7 @@ let state = "loading"; // loading | ready | running | input | error
 let fresh = true;      // nothing has been evaluated yet in this process
 let prompted = false;  // this process has shown its prompt
 let queued = null;     // [command, text] waiting for the prompt
+let plot = "";         // the library plot in this process: "" (not there) | "loading" | "there"
 let suggestion = "{3 · (2 + 1)}"; // the example shown in the empty prompt , until something is typed there
 
 const STATUS = { ready: "Ready", running: "Running", input: "Waiting for your input", error: "Stopped" };
@@ -127,7 +128,7 @@ function setState(next, label = STATUS[next]) {
 
 function start() {
   racket?.terminate();
-  held = ""; block = null; fresh = true; prompted = false;
+  held = ""; block = null; fresh = true; prompted = false; plot = "";
   setState("loading", "Starting");
   const progress = $("progress");
   progress.classList.remove("done");
@@ -136,19 +137,26 @@ function start() {
   racket = new RacketProcess({
     argv: ["-S", "/scheme-plus", "-l", "racket/base", "-l", "scheme-plus-web/session"],
     onProgress({ label, loaded: bytes, total }) {
+      if (label === "plot") return setState("running", `Loading plot ${Math.floor((100 * bytes) / total)}%`);
       loaded[label] = bytes / total;
-      const share = (0.85 * (loaded.Racket || 0) + 0.15 * (loaded["Scheme+"] || 0));
+      const share = (0.85 * (loaded.Racket || 0) + 0.15 * (loaded["scheme-plus"] || 0));
       progress.firstElementChild.style.transform = `scaleX(${share})`;
       if (state === "loading") setState("loading", share < 1 ? `Loading Racket ${Math.floor(share * 100)}%` : "Starting");
     },
     onOutput: receive,
     onCanvas: drawCanvas,
     onTick() {
+      if (plot === "loading") return;
       if (state === "running" && racket.waiting) {
         setState("input");
         if (!editor.hasFocus()) input.focus();
       }
       else if (state === "input" && !racket.waiting) setState("running");
+    },
+    onUnmounted(reason) {
+      line("error", `The library plot could not be loaded (${reason}).`);
+      queued = null;
+      start();
     },
     onExit(code) {
       if (!prompted) return fail(`exit code ${code} before the first prompt`); // never restart in a loop
@@ -169,11 +177,18 @@ function fail(reason) {
 function send(command, body) {
   fresh = false;
   setState("running");
+  if (!plot && needsPlot(body)) { // Racket waits for the end of its files, then shows its prompt again
+    plot = "loading";
+    queued = [command, body];
+    [command, body] = ["wait", PLOT_END];
+    racket.mount(PLOT);
+  }
   // The size counts characters (code points), as read-string does.
   racket.send(`${command} ${[...body].length}\n${body}`);
 }
 
 function promptReady() {
+  if (plot === "loading") plot = "there";
   prompted = true;
   $("progress").classList.add("done");
   setState("ready");
@@ -247,7 +262,7 @@ input.addEventListener("keydown", (event) => {
 });
 $("prompt").addEventListener("submit", (event) => { event.preventDefault(); submit(); });
 $("run").addEventListener("click", run);
-$("stop").addEventListener("click", () => { line("note", "Stopped. The definitions are gone, press Run to load them again."); start(); });
+$("stop").addEventListener("click", () => { line("note", "Stopped. The definitions are gone, press Run to load them again."); queued = null; start(); });
 showCode.addEventListener("change", () => {
   for (const details of output.querySelectorAll("details")) details.open = showCode.checked;
 });

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -47,4 +47,31 @@ export async function fetchRuntimeFiles(files, dir, forSite = false) {
     await rename(`${target}.part`, target);
     console.log(`${name}: ${(bytes.length / 1e6).toFixed(1)} MB`);
   }
+}
+
+/** The files below a directory, sorted, as paths relative to it. */
+export async function listFiles(dir, prefix = "") {
+  const out = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const rel = prefix + entry.name;
+    if (entry.isDirectory()) out.push(...(await listFiles(path.join(dir, entry.name), rel + "/")));
+    else out.push(rel);
+  }
+  return out.sort();
+}
+
+/** Write <base>.json and <base>.data.gz. `files`: [path, bytes], in the order they must be created. */
+export async function pack(base, files) {
+  const index = [];
+  let at = 0;
+  for (const [name, bytes] of files) {
+    index.push([name, at, at + bytes.length]);
+    at += bytes.length;
+  }
+  const data = Buffer.concat(files.map(([, bytes]) => bytes));
+  const version = createHash("sha256").update(JSON.stringify(index)).update(data).digest("hex").slice(0, 16);
+  await mkdir(path.dirname(base), { recursive: true });
+  await writeFile(`${base}.data.gz`, compress(data));
+  await writeFile(`${base}.json`, JSON.stringify({ version, size: at, files: index }));
+  console.log(`${path.basename(base)}: ${files.length} files, ${(at / 1e6).toFixed(1)} MB`);
 }

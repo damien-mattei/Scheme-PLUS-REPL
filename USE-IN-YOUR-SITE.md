@@ -14,7 +14,7 @@ From the directory `docs/` of this repository to the directory of your page:
 | `scheme-plus.js` | what your page calls: `runSchemePlus` |
 | `racket-process.js`, `racket-worker.js` | start Racket in a worker and exchange text with it |
 | `runtime/` | Racket CS compiled to WebAssembly |
-| `layer/` | Scheme+ and its libraries, already compiled |
+| `layer/` | Scheme+ and its libraries, already compiled (`plot.*`, 22 MB, only if a program requires `plot` or `math`) |
 | `isolate.js` | needed on hosts such as GitHub Pages, see 4 |
 | `licenses/`, `licenses.html` | the licences of all these programs, see 6 |
 
@@ -120,7 +120,8 @@ A `.zo` file only works with the exact `runtime/` and `layer/` that compiled it:
 - **Speed**: Racket is interpreted there (bytecode), much slower than Racket on a computer. The type annotation of Scheme+
   (`ANNOTATION-ON`) works.
 - **One file**: `runSchemePlus` runs one program file. It can require Scheme+, `racket`, the SRFI, R6RS and R7RS libraries,
-  `rackunit`, `racket/draw` and `pict`; not `plot`, `math` or `racket/gui`. To add packages, see `sources.lock.json` and
+  `rackunit`, `racket/draw`, `pict`, `plot` and `math`; not `racket/gui`. `plot` gives a bitmap: `(display-bm (plot ...))`. For
+  a compiled program that requires `plot` or `math`, add the option `plot: true` to `runSchemePlus`. To add packages, see `sources.lock.json` and
   [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Not in a frame**: the page can not be shown in an `<iframe>` of an ordinary site, because of the headers. Use a link.
 - **Licences**: Scheme+ is under the GNU LGPL version 3 or later. Your program can have the licence you want. Say on your site

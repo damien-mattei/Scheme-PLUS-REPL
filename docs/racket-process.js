@@ -3,6 +3,23 @@
 
 const HEAD = 0, TAIL = 1, DATA = 2;
 
+const SCHEME_PLUS = "./layer/scheme-plus";
+/** The libraries plot and math (22 MB), apart: only fetched for the programs that use them. */
+export const PLOT = "./layer/plot";
+export const PLOT_END = "/scheme-plus/plot.end"; // the last file of this layer
+
+/** True if a program, or an expression of the prompt, requires a module of plot or math. */
+export function needsPlot(text) {
+  for (const match of text.matchAll(/(\()?[\w-]*\brequire\b/g)) {
+    let end = match.index, depth = 0;
+    if (match[1]) do { if (text[end] === "(") depth++; else if (text[end] === ")") depth--; end++; } while (depth && end < text.length);
+    else end = (text + "\n").indexOf("\n", end); // a sweet-expression
+    const form = text.slice(match.index, end).replace(/;.*/g, "");
+    if (/[\s('"](plot|math)(?=[\s)\/"]|$)/.test(form)) return true;
+  }
+  return false;
+}
+
 export class RacketProcess {
   #worker; #heap = null; #input; #output; #waitingAt;
   #pending = []; // bytes not yet written to the input ring
@@ -10,13 +27,13 @@ export class RacketProcess {
   #encoder = new TextEncoder();
   #decoder = new TextDecoder();
 
-  /** handlers: onProgress, onReady, onOutput(text), onCanvas, onExit(code, files), onAbort(reason) */
-  constructor({ argv, layer = "./layer/scheme-plus", files, collect, ...handlers }) {
+  /** handlers: onProgress, onReady, onOutput(text), onCanvas, onUnmounted(reason), onExit(code, files), onAbort(reason) */
+  constructor({ argv, layers = [SCHEME_PLUS], files, collect, ...handlers }) {
     this.handlers = handlers;
     this.#worker = new Worker(new URL("./racket-worker.js", import.meta.url));
     this.#worker.onmessage = (event) => this.#receive(event.data);
     this.#worker.onerror = (event) => this.#end("onAbort", event.message || "The worker could not start");
-    this.#worker.postMessage({ type: "init", argv, layer, files, collect });
+    this.#worker.postMessage({ type: "init", argv, layers, files, collect });
   }
 
   /** True while the process is blocked reading its standard input, with everything sent already read. */
@@ -26,6 +43,9 @@ export class RacketProcess {
     return Atomics.load(this.#heap, base + HEAD) === Atomics.load(this.#heap, base + TAIL)
       && Atomics.load(this.#heap, this.#waitingAt) === 1;
   }
+
+  /** Add the files of a layer to the running process, that must not be reading its standard input. */
+  mount(layer) { this.#worker.postMessage({ type: "mount", layer }); }
 
   send(text) {
     this.#pending.push(this.#encoder.encode(text));
@@ -52,6 +72,7 @@ export class RacketProcess {
         this.handlers.onReady?.();
         this.#tick();
         break;
+      case "unmounted": this.handlers.onUnmounted?.(message.reason); break;
       case "canvas":
         this.#drain(); // keep the image after the text printed before it
         this.handlers.onCanvas?.(message);

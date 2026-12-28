@@ -21,10 +21,12 @@ The programs run in the visitor's browser: the site has no server code.
   compiled in advance for that WebAssembly Racket.
 - Plain HTML, CSS and JavaScript, with CodeMirror 5. No bundler, no npm dependency.
 
-The first visit downloads about 40 MB; the browser then keeps the biggest part. It needs a recent browser, and does
+The first visit downloads about 40 MB; the browser then keeps the biggest part. The libraries `plot` and `math`, 22 MB more,
+are only downloaded by the programs that require them. It needs a recent browser, and does
 not work in a private window of some of them.
 
-Not included: `plot`, `math`, `racket/gui`, `colors`, so the examples of Scheme+ that need them do not run.
+`(require plot)` works: `plot` and `plot3d` give a bitmap, shown in the page (no mouse, no `plot-frame`). Not included:
+`racket/gui`, `colors`, so the examples of Scheme+ that need them do not run.
 
 ## Run it locally
 
@@ -42,6 +44,9 @@ Change the commit of `damien-mattei/Scheme-PLUS-for-Racket` in `sources.lock.jso
 
 It needs Node.js 20 or later. Commit the two files of `docs/layer/`. `npm run check` only runs the checks: every program of `docs/examples/`
 and a session at the prompt.
+
+The files of `plot` and `math` (`docs/layer/plot.*`) do not depend on Scheme+: they only change with the runtime, see
+[scripts/plot-layer/build.sh](scripts/plot-layer/build.sh).
 
 ## Licence
 

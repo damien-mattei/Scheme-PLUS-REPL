@@ -4,8 +4,8 @@
  * Adapted from shell-worker.js of racket-wasm (MIT / Apache-2.0),
  * https://github.com/bradlord/racket-wasm-backend
  *
- * Page -> worker:  { type: "init", argv, layer, files?, collect? }
- * Worker -> page:  progress | ready | canvas | abort | exit
+ * Page -> worker:  { type: "init", argv, layers, files?, collect? }, then { type: "mount", layer } at any time
+ * Worker -> page:  progress | ready | unmounted | canvas | abort | exit
  */
 "use strict";
 
@@ -51,12 +51,13 @@ async function fetchBytes(url, size, label) {
 }
 
 async function mountLayer(base) {
+  const name = base.slice(base.lastIndexOf("/") + 1);
   // no-cache = revalidate: an index and data file from two different deploys
   // must never be combined.
   const response = await fetch(base + ".json", { cache: "no-cache" });
-  if (!response.ok) throw new Error("Scheme+ layer: HTTP " + response.status);
+  if (!response.ok) throw new Error(name + " layer: HTTP " + response.status);
   const index = await response.json();
-  const data = await fetchBytes(base + ".data.gz?v=" + index.version, index.size, "Scheme+");
+  const data = await fetchBytes(base + ".data.gz?v=" + index.version, index.size, name);
   // Sources are listed before compiled files, so no .zo looks older than its source.
   for (const [path, start, end] of index.files) {
     seed(LAYER_ROOT + "/" + path, data.subarray(start, end));
@@ -99,7 +100,7 @@ function buildModule(init) {
         }
         const M = self.Module;
         M.addRunDependency("scheme-plus");
-        mountLayer(init.layer).then(
+        Promise.all(init.layers.map(mountLayer)).then(
           () => M.removeRunDependency("scheme-plus"),
           (error) => post({ type: "abort", reason: String(error.message || error) }),
         );
@@ -125,7 +126,10 @@ function buildModule(init) {
 
 self.onmessage = (event) => {
   if (!event.data || event.data.type !== "init") return;
-  self.onmessage = null;
+  // Racket runs in another thread, so files can be added while it runs, but not while it reads stdin: see `wait` in session.rkt.
+  self.onmessage = ({ data }) => {
+    if (data?.type === "mount") mountLayer(data.layer).catch((error) => post({ type: "unmounted", reason: String(error.message || error) }));
+  };
   self.Module = buildModule(event.data);
   importScripts(RUNTIME + "racket-web.js");
 };

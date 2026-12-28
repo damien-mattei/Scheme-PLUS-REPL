@@ -12,7 +12,7 @@ import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { compress, fetchRuntimeFiles, lock, root, runtimeDir } from "./lib.mjs";
+import { fetchRuntimeFiles, listFiles, lock, pack, root, runtimeDir } from "./lib.mjs";
 
 const cache = process.env.LAYER_CACHE || path.join(root, ".layer-cache");
 const tree = path.join(cache, "tree");
@@ -21,16 +21,6 @@ const layerDir = path.join(publicDir, "layer");
 const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM || import.meta.url)("playwright");
 
 const skipped = /(^|\/)(compiled|scribblings|examples|bootstrapping|src|tests|deprecated|parsed_files_directory|doc)(\/|$)/;
-
-async function listFiles(dir, prefix = "") {
-  const out = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const rel = prefix + entry.name;
-    if (entry.isDirectory()) out.push(...(await listFiles(path.join(dir, entry.name), rel + "/")));
-    else out.push(rel);
-  }
-  return out.sort();
-}
 
 async function copyCollection(from, collection) {
   await cp(from, path.join(tree, collection), {
@@ -73,22 +63,6 @@ async function assembleTree() {
   await copyCollection(path.join(root, "layer/scheme-plus-web"), "scheme-plus-web");
 }
 
-/** Write <base>.json and <base>.data.gz. `files`: [path, bytes], in the order they must be created. */
-async function pack(base, files) {
-  const index = [];
-  let at = 0;
-  for (const [name, bytes] of files) {
-    index.push([name, at, at + bytes.length]);
-    at += bytes.length;
-  }
-  const data = Buffer.concat(files.map(([, bytes]) => bytes));
-  const version = createHash("sha256").update(JSON.stringify(index)).update(data).digest("hex").slice(0, 16);
-  await mkdir(path.dirname(base), { recursive: true });
-  await writeFile(`${base}.data.gz`, compress(data));
-  await writeFile(`${base}.json`, JSON.stringify({ version, size: at, files: index }));
-  console.log(`${path.basename(base)}: ${files.length} files, ${(at / 1e6).toFixed(1)} MB`);
-}
-
 /** Serve docs/ with the headers SharedArrayBuffer needs, plus /cache/ for the source layer. */
 function serve() {
   const types = { ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".html": "text/html" };
@@ -114,7 +88,7 @@ async function compileLayer(page, files) {
     const { RacketProcess } = await import("/racket-process.js");
     const result = await new Promise((resolve, reject) => {
       new RacketProcess({
-        layer: "/cache/sources",
+        layers: ["/cache/sources"],
         argv: ["-S", "/scheme-plus", "-l", "racket/base", "-l", "scheme-plus-web/compile"],
         files: { "/tmp/roots.txt": rootList },
         collect: "/scheme-plus",
@@ -175,10 +149,10 @@ async function compileProgram(page, name) {
   console.log(`${name}.zo: compiled`);
 }
 
-/** Run a session: each step is sent when the prompt appears. Returns the transcript. */
-function runSession(page, steps) {
-  return page.evaluate(async (list) => {
-    const { RacketProcess } = await import("/racket-process.js");
+/** Run a session: each step is sent when the prompt appears. Returns the transcript. `slow`: only until the first image. */
+function runSession(page, steps, slow = false) {
+  return page.evaluate(async ([list, slow]) => {
+    const { RacketProcess, PLOT, needsPlot } = await import("/racket-process.js");
     const started = performance.now();
     const marks = [];
     let text = "";
@@ -187,10 +161,11 @@ function runSession(page, steps) {
     let seen = 0;
     return new Promise((resolve) => {
       const finish = (end) => { clearTimeout(timer); process.terminate(); resolve({ end, text, images, marks }); };
-      const timer = setTimeout(() => finish("timeout"), 60000);
+      const timer = setTimeout(() => finish("timeout"), slow ? 300000 : 180000);
       const process = new RacketProcess({
         argv: ["-S", "/scheme-plus", "-l", "racket/base", "-l", "scheme-plus-web/session"],
-        onCanvas: () => images++,
+        layers: ["./layer/scheme-plus", ...(list.some(([, body]) => needsPlot(body)) ? [PLOT] : [])],
+        onCanvas: () => { images++; if (slow) finish("ok"); },
         onOutput(chunk) {
           text += chunk;
           for (let at; (at = text.indexOf("\x1b]sp;prompt\x07", seen)) >= 0; ) {
@@ -207,18 +182,18 @@ function runSession(page, steps) {
         onAbort: (reason) => finish(`abort ${reason}`),
       });
     });
-  }, steps);
+  }, [steps, slow]);
 }
 
 const valuesIn = (text) => [...text.matchAll(/\x1b\]sp;value\x07([^\x1b]*)/g)].map((m) => m[1].trim());
 const errorsIn = (text) => text.split("\x1b]sp;error\x07").length - 1;
 
-async function checkExample(page, name) {
+async function checkExample(page, name, slow) {
   const source = await readFile(path.join(publicDir, "examples", name), "utf8");
   // `;; > expression` then `;; => value` lines in an example are checked at the prompt.
   const probes = [...source.matchAll(/^;; > (.*)\n;; => (.*)$/gm)];
   const answers = source.includes("(read-line)") ? [["stdin", "12\n"]] : [];
-  const result = await runSession(page, [["run", source], ...answers, ...probes.map((probe) => ["eval", probe[1]])]);
+  const result = await runSession(page, [["run", source], ...answers, ...probes.map((probe) => ["eval", probe[1]])], slow);
   const values = valuesIn(result.text);
   const missing = probes.find((probe) => !values.includes(probe[2].trim()));
   const problem = result.end !== "ok" ? result.end : errorsIn(result.text) ? "error in the output" : missing ? `no value ${missing[2]}` : "";
@@ -245,8 +220,8 @@ async function checkPrompt(page) {
 
 /** Every check runs in its own page and process, three at a time. ONLY=text selects some of them. */
 async function check(browser, url) {
-  const names = JSON.parse(await readFile(path.join(publicDir, "examples/index.json"), "utf8")).map((example) => example.file);
-  const jobs = [["prompt", checkPrompt], ...names.map((name) => [name, (page) => checkExample(page, name)])]
+  const examples = JSON.parse(await readFile(path.join(publicDir, "examples/index.json"), "utf8"));
+  const jobs = [["prompt", checkPrompt], ...examples.map(({ file, slow }) => [file, (page) => checkExample(page, file, slow)])]
     .filter(([name]) => !process.env.ONLY || name.includes(process.env.ONLY));
   let failed = 0;
   const work = async () => {

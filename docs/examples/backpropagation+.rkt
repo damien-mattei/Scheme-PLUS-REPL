@@ -3,15 +3,16 @@
 ;; Deep learning : a neural network with hidden layers learns NOT , XOR , the sine
 ;; function and a harmonic oscillator , by back-propagation of the gradient.
 ;; Author: Damien Mattei
-;; After examples/racket/retropropagation-v4/ of Scheme+ , here in one file ,
-;; with smaller networks for the curves and fewer iterations.
+;; After examples/racket/backpropagation-v4/ of Scheme+ , here in one file ,
+;; with smaller networks for the curves and fewer iterations. The curves are drawn by plot ,
+;; downloaded the first time (22 MB).
 
 ;; After Run , at the prompt :
 ;;   (learn-sine 20000 0.05)         learns the sine more , and draws it again
 ;;   (learn-oscillator 5000 0.005)   the same for the oscillator
 ;;   (send r2 test examples-xor)     tests XOR again
 
-(require racket/draw
+(require plot
          Scheme+)
 
 ANNOTATION-ON
@@ -93,7 +94,7 @@ ANNOTATION-ON
 
 ;; ---- the network ----
 
-(define ReseauRetroPropagation
+(define BackPropagationNetwork
   (class object%
     (super-new)
 
@@ -116,7 +117,7 @@ ANNOTATION-ON
                             (λ (n) (create-matrix-vect uniform-dummy {nc[n + 1]} {nc[n] + 1})))))
 
     ;; forward propagation : gives the output of the network for the input x
-    (define/public (accepte_et_propage x)
+    (define/public (forward_propagation x)
       (type vector? x z {z[]} z̃ {z̃[]} M)
       (type matrix-vect? {M[]})
       {z ⥆ (get-field z this)} ; a local variable is faster than a field of the class
@@ -137,12 +138,12 @@ ANNOTATION-ON
       (build-list {n + 1}
                   (λ (k)
                     {x ⥆ inf + (sup - inf) · k / n}
-                    {output ⥆ (accepte_et_propage (vector x))}
-                    (cons x {output[0]}))))
+                    {output ⥆ (forward_propagation (vector x))}
+                    (vector x {output[0]}))))
 
     ;; learning : at each iteration one example , a pair (input . expected output)
-    (define/public (apprentissage Lexemples)
-      (type vector? Lexemples x y z {z[]} z̃ {z̃[]} M ᐁ {ᐁ[]})
+    (define/public (train Lexamples)
+      (type vector? Lexamples x y z {z[]} z̃ {z̃[]} M ᐁ {ᐁ[]})
       (type ℝ {y[]} {z[][]} {z̃[][]} {ᐁ[][]} sum)
       (type matrix-vect? {M[]})
       (type ((ℝ) procedure? (ℝ ℝ)) მzⳆმz̃)
@@ -158,15 +159,15 @@ ANNOTATION-ON
       (for ({it ⥆ 0} {it < nbiter} {it ← it + 1})
         (when {it % (quotient nbiter 5) = 0}
           (printf "it=~a\n" it))
-        {x ⥆ (car Lexemples[ip])}
-        {y ⥆ (cdr Lexemples[ip])}
-        (accepte_et_propage x)
+        {x ⥆ (car Lexamples[ip])}
+        {y ⥆ (cdr Lexamples[ip])}
+        (forward_propagation x)
 
         ;; the errors of the output layer , then its weights
         {ns ⥆ vector-length(y)}
         (for ({k ⥆ 0} {k < ns} {k ← k + 1})
           {ᐁ[last][k] ← y[k] - z[last][k]})
-        {modification_des_poids(M[last - 1] ηₛ z[last - 1] z[last] z̃[last] ᐁ[last]
+        {update_weights(M[last - 1] ηₛ z[last - 1] z[last] z̃[last] ᐁ[last]
                                 activation_function_output_layer_derivative)}
 
         ;; the gradients of the hidden layers , from the last to the first
@@ -178,12 +179,12 @@ ANNOTATION-ON
             (for ({k ⥆ 0} {k < ns1} {k ← k + 1})
               {sum ← sum + მzⳆმz̃(z[i + 1][k] z̃[i + 1][k]) · M[i][k (j + 1)] · ᐁ[i + 1][k]})
             {ᐁ[i][j] ← sum})
-          {modification_des_poids(M[i - 1] ηₛ z[i - 1] z[i] z̃[i] ᐁ[i] მzⳆმz̃)})
+          {update_weights(M[i - 1] ηₛ z[i - 1] z[i] z̃[i] ᐁ[i] მzⳆმz̃)})
 
-        {ip ← (random (vector-length Lexemples))}))
+        {ip ← (random (vector-length Lexamples))}))
 
     ;; modify the weights between two layers
-    (define (modification_des_poids M_i_o η z_input z_output z̃_output ᐁ_i_o მzⳆმz̃)
+    (define (update_weights M_i_o η z_input z_output z̃_output ᐁ_i_o მzⳆმz̃)
       (type matrix-vect? M_i_o)
       (type ℝ η)
       (type #(ℝ) z_input z_output z̃_output ᐁ_i_o)
@@ -200,13 +201,13 @@ ANNOTATION-ON
 
     (define (rounded v) (vector-map (λ (x) {(round {x · 1000.0}) / 1000.0}) v))
 
-    (define/public (test Lexemples)
+    (define/public (test Lexamples)
       {err ⥆ 0.0}
       (type ℝ err e)
-      (for ({ip ⥆ 0} {ip < (vector-length Lexemples)} {ip ← ip + 1})
-        {input ⥆ (car Lexemples[ip])}
-        {expected ⥆ (cdr Lexemples[ip])}
-        {output ⥆ (accepte_et_propage input)}
+      (for ({ip ⥆ 0} {ip < (vector-length Lexamples)} {ip ← ip + 1})
+        {input ⥆ (car Lexamples[ip])}
+        {expected ⥆ (cdr Lexamples[ip])}
+        {output ⥆ (forward_propagation input)}
         (printf "~a --> ~a : expected ~a\n" (rounded input) (rounded output) (rounded expected))
         {e ⥆ expected[0] - output[0]}
         {err ← err + e ²})
@@ -216,7 +217,7 @@ ANNOTATION-ON
 
 (printf "################## NOT ##################\n")
 
-{r1 ⥆ (new ReseauRetroPropagation (nc #(1 2 1))
+{r1 ⥆ (new BackPropagationNetwork (nc #(1 2 1))
                                   (nbiter 5000)
                                   (ηₛ 10.0)
                                   (activation_function_hidden_layer σ)
@@ -227,14 +228,14 @@ ANNOTATION-ON
 {examples-not ⥆ #((#(1.0) . #(0.0))
                   (#(0.0) . #(1.0)))}
 
-(send r1 apprentissage examples-not)
+(send r1 train examples-not)
 (send r1 test examples-not)
 
 ;; ---- XOR ----
 
 (printf "################## XOR ##################\n")
 
-{r2 ⥆ (new ReseauRetroPropagation (nc #(2 8 1))
+{r2 ⥆ (new BackPropagationNetwork (nc #(2 8 1))
                                   (nbiter 25000)
                                   (ηₛ 1.0)
                                   (activation_function_hidden_layer σ)
@@ -247,7 +248,7 @@ ANNOTATION-ON
                   (#(0.0 1.0) . #(1.0))
                   (#(1.0 1.0) . #(0.0)))}
 
-(send r2 apprentissage examples-xor)
+(send r2 train examples-xor)
 (send r2 test examples-xor)
 
 ;; ---- learning the curve of a function f between inf and sup ----
@@ -257,40 +258,25 @@ ANNOTATION-ON
                     {x ⥆ (uniform inf sup)}
                     (cons (vector x) (vector (f x))))))
 
-;; the function in blue , the network in red
+;; the function in blue , the network in red ; plot computes with exact numbers , f with floats
 (define (draw net f inf sup)
-  {width ⥆ 540}
-  {height ⥆ 300}
-  {bitmap ⥆ (make-bitmap width height)}
-  {dc ⥆ (new bitmap-dc% [bitmap bitmap])}
-  (define (column x) {10 + (width - 20) · (x - inf) / (sup - inf)})
-  (define (line y) {height · (0.5 - y / 2.4)})
-  (send dc set-smoothing 'smoothed)
-  (send dc set-background "white")
-  (send dc clear)
-  (send dc set-pen "lightgray" 1 'solid)
-  (send dc draw-line 0 (line 0) width (line 0))
-  (send dc set-pen "royalblue" 3 'solid)
-  (send dc draw-lines (build-list 271 (λ (k)
-                                        {x ⥆ inf + (sup - inf) · k / 270}
-                                        (cons (column x) (line (f x))))))
-  (send dc set-pen "firebrick" 0 'transparent)
-  (send dc set-brush "firebrick" 'solid)
-  (for-each (λ (point)
-              (send dc draw-ellipse {(column (car point)) - 3} {(line (cdr point)) - 3} 6 6))
-            (send net DL-data-2D inf sup 60))
-  bitmap)
+  (plot (list (axes)
+              (function (λ (x) (f (exact->inexact x))) inf sup #:color "royalblue" #:width 3 #:label "function")
+              (points (send net DL-data-2D inf sup 60)
+                      #:color "firebrick" #:sym 'fullcircle #:label "network"))
+        #:width 540 #:height 300 #:y-min -1.2 #:y-max 1.2
+        #:legend-anchor 'bottom-right))
 
 ;; n iterations with the learning rate η , a test on five new examples , the drawing
 (define (learn net f inf sup n η)
   (set-field! nbiter net n)
   (set-field! ηₛ net η)
-  (send net apprentissage (examples f inf sup 10000))
+  (send net train (examples f inf sup 10000))
   (send net test (examples f inf sup 5))
   (draw net f inf sup))
 
 (define (network layers) ; a new network for a curve
-  (new ReseauRetroPropagation (nc layers)
+  (new BackPropagationNetwork (nc layers)
                               (activation_function_hidden_layer atan)
                               (activation_function_output_layer tanh)
                               (activation_function_hidden_layer_derivative der_atan)
